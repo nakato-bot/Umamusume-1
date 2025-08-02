@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ウマ娘 絆の系譜エクスプローラー</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- Chosen Palette: Warm Neutrals & Subtle Gold -->
+    <!-- Application Structure Plan: A "Character Relationship Explorer" model. A sidebar lists all characters, filterable by historical era. Clicking a character populates a central view with their detailed profile and an interactive grid of their key rivals. Clicking a rival makes them the new central character, allowing users to fluidly navigate the web of relationships. This structure was chosen because the report's core value lies in the complex interconnections between characters, and an interactive, non-linear exploration is far more effective for understanding these webs than a static table or linear text. A bar chart visualizes the density of relationships within each era, adding a quantitative comparison layer. -->
+    <!-- Visualization & Content Choices: Report Info: Character List -> Goal: Navigation -> Viz: HTML List -> Interaction: Click -> Justification: Intuitive selection. Report Info: Character Profiles & Relationships -> Goal: Explore Connections -> Viz: Dynamic HTML Cards for profile and related characters -> Interaction: Click to traverse relationships -> Justification: Turns the static report into an engaging, explorable narrative map. Report Info: Era Groupings -> Goal: Organize/Filter -> Viz: HTML Buttons -> Interaction: Click to filter list & chart -> Justification: Manages complexity and highlights the historical context emphasized in the report. Report Info: Number of connections -> Goal: Compare -> Viz: Bar Chart (Chart.js) -> Interaction: Updates with filter -> Justification: Provides a quick visual summary of which characters are the most central in each era. -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <style>
+        body {
+            font-family: 'Noto Sans JP', sans-serif;
+            background-color: #FDFBF8; /* Warm Neutral: A very light, warm off-white */
+        }
+        .main-container {
+            background-color: #FFFFFF;
+            border: 1px solid #EAE5E0; /* Softer border color */
+        }
+        .character-card, .relationship-card {
+            transition: all 0.3s ease-in-out;
+            border: 1px solid #EAE5E0;
+        }
+        .character-card:hover, .relationship-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.05), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+            border-color: #D6C6B4; /* Subtle Gold Accent */
+        }
+        .active-filter {
+            background-color: #A98158; /* Muted Gold/Brown */
+            color: white;
+        }
+        .filter-btn {
+            background-color: #F0EBE5;
+            color: #5C5248;
+        }
+        .content-fade-in {
+            animation: fadeIn 0.5s ease-in-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 800px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 350px;
+            max-height: 50vh;
+        }
+        @media (min-width: 768px) {
+            .chart-container {
+                height: 400px;
+            }
+        }
+    </style>
+</head>
+<body class="text-gray-800">
+
+    <div class="container mx-auto p-4 md:p-8">
+        <header class="text-center mb-8">
+            <h1 class="text-4xl md:text-5xl font-bold text-[#4A3F35]">ウマ娘 絆の系譜エクスプローラー</h1>
+            <p class="mt-4 text-lg text-gray-600 max-w-3xl mx-auto">ウマ娘6th EVENT出演キャラクターたちの、時代を超えたライバル関係と物語の網をインタラクティブに解き明かします。</p>
+        </header>
+
+        <div class="flex flex-col md:flex-row gap-8">
+            <!-- Sidebar -->
+            <aside class="w-full md:w-1/3 lg:w-1/4">
+                <div class="p-4 rounded-lg shadow-md main-container">
+                    <h2 class="text-xl font-bold mb-4 text-[#4A3F35]">キャラクター選択</h2>
+                    <div id="filter-container" class="mb-4 flex flex-wrap gap-2"></div>
+                    <div id="character-list" class="space-y-2 max-h-[60vh] overflow-y-auto pr-2"></div>
+                </div>
+            </aside>
+
+            <!-- Main Content -->
+            <main id="main-content" class="w-full md:w-2/3 lg:w-3/4">
+                 <div id="welcome-screen" class="p-6 rounded-lg shadow-lg main-container text-center">
+                    <h2 class="text-2xl font-bold text-[#A98158] mb-4">ようこそ！</h2>
+                    <p class="text-gray-700 mb-4">
+                        『ウマ娘』の物語の核心は、競走馬たちの史実に基づいたライバル関係にあります。このツールでは、その複雑に絡み合った関係性を直感的に探求できます。
+                    </p>
+                    <p class="text-gray-700">
+                        左のリストからウマ娘を選択すると、そのキャラクターのプロフィールと、彼女の物語を形作った重要なライバルたちが表示されます。ライバルをクリックして、関係性の網をたどってみましょう。
+                    </p>
+                     <div class="mt-8">
+                        <h3 class="text-xl font-semibold text-[#4A3F35] mb-2">関係性のグラフ</h3>
+                        <p class="text-gray-600 mb-4">下のグラフは、各時代におけるキャラクター間の主要な関係性の数を示しています。フィルターで時代を切り替えると、グラフも更新されます。</p>
+                        <div class="chart-container">
+                            <canvas id="eraChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+                <div id="character-display" class="hidden">
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <script>
+        const umamusumeData = [
+            { cast: '和氣あず未', character: 'スペシャルウィーク', era: '1998-1999', core: '「日本一のウマ娘」を目指す、アニメ第1期の主人公。数々のライバルとの激闘の末に成長する、逆境を乗り越える物語の中心人物。', relationships: ['グラスワンダー', 'セイウンスカイ', 'キングヘイロー', 'エルコンドルパサー', 'テイエムオペラオー'], significance: '1998年クラシック戦線を争った「黄金世代」の中心。特にグラスワンダーとは内国産馬のエース対外国産馬の怪物という構図、セイウンスカイ、キングヘイローとは三冠を分け合ったライバル関係が物語の核となる。' },
+            { cast: 'Machico', character: 'トウカイテイオー', era: '1992', core: '「皇帝」の仔と呼ばれた天才。度重なる骨折から奇跡的な復活を遂げる不屈の物語は、多くのファンに感動を与えた。', relationships: ['メジロマックイーン', 'ナイスネイチャ', 'ビワハヤヒデ', 'シンボリルドルフ'], significance: '最大のライバルであり盟友のメジロマックイーンとの関係はアニメ2期の中心。1993年有馬記念での1年ぶりの復活Vは伝説。' },
+            { cast: '高柳知葉', character: 'オグリキャップ', era: '1988-1990', core: '地方から中央へ殴り込み、第二次競馬ブームを巻き起こした国民的アイドルホース。その強さと人気は社会現象となった。', relationships: ['タマモクロス', 'スーパークリーク', 'イナリワン', 'メジロアルダン', 'バンブーメモリー'], significance: '芦毛のライバル・タマモクロスや、平成三強と呼ばれたスーパークリーク、イナリワンとの激闘、引退レース有馬記念での感動的な勝利で知られる。' },
+            { cast: '前田玲奈', character: 'グラスワンダー', era: '1998-1999', core: '「怪物」と称された外国産馬。怪我からの復活後に見せた圧倒的なパフォーマンスは、見る者に畏怖の念を抱かせた。', relationships: ['スペシャルウィーク', 'エルコンドルパサー', 'セイウンスカイ', 'キングヘイロー', 'エアジハード'], significance: 'スペシャルウィークとの二度のグランプリ直接対決は競馬史に残る名勝負。内国産のエースに対する最強の挑戦者だった。' },
+            { cast: '徳井青空', character: 'テイエムオペラオー', era: '1999-2001', core: '「世紀末覇王」。芝居がかった言動とは裏腹に、2000年に年間無敗という絶対的な強さで古馬王道路線を完全制圧した。', relationships: ['メイショウドトウ', 'アドマイヤベガ', 'ナリタトップロード', 'ハルウララ'], significance: '常に2着に敗れ続けたメイショウドトウとのライバル関係は、最強の王者に挑み続けた挑戦者の物語として非常に人気が高い。' },
+            { cast: '上坂すみれ', character: 'アグネスタキオン', era: '2001', core: 'ウマ娘の可能性の限界を探るマッドサイエンティスト。4戦4勝無敗のまま引退したため「幻の三冠馬」と呼ばれる。', relationships: ['ジャングルポケット', 'マンハッタンカフェ', 'ダンツフレーム', 'ダイワスカーレット'], significance: '彼の不在が、ジャングルポケットら同世代のライバルたちの物語を大きく左右した。ダイワスカーレットの父でもある。' },
+            { cast: '咲々木瞳', character: 'アドマイヤベガ', era: '1999-2001', core: '運命や星をテーマに語る、影のあるクールなダービーウマ娘。その闘志の奥には悲しみを湛えた決意が秘められている。', relationships: ['テイエムオペラオー', 'ナリタトップロード', 'メイショウドトウ', 'カレンチャン', 'ハルウララ'], significance: 'テイエムオペラオー、ナリタトップロードと共に1999年クラシック「三強」を形成。最も格式高い日本ダービーを制した。' },
+            { cast: '篠原侑', character: 'カレンチャン', era: '2011-2012', core: '「カワイイ」を追求し、ウマスタグラムで絶大な人気を誇るインフルエンサー。その走りはカワイイだけではない一流スプリンター。', relationships: ['ロードカナロア', 'ロケットマン', 'アドマイヤベガ'], significance: '短距離界の絶対王者ロードカナロアに唯一勝利した馬として、その価値は非常に高い。二人の対決が彼女のキャリアを象徴する。' },
+            { cast: '新田ひより', character: 'マチカネフクキタル', era: '1997', core: '占いが大好きな不思議系ウマ娘。勝利も敗北も全て占いの結果と捉えるユニークなキャラクターで、周囲を自分のペースに巻き込む。', relationships: ['サイレンススズカ', 'タイキシャトル', 'メイショウドトウ', 'スペシャルウィーク'], significance: '1997年クラシック世代で、神戸新聞杯で大本命サイレンススズカを破るなど活躍。スペシャルウィークとは遠い血縁。' },
+            { cast: '前田佳織里', character: 'ナイスネイチャ', era: '1991-1993', core: '有馬記念3年連続3着という記録を持つ、ファンから絶大な人気を誇る「愛すべき善戦マン」。引退馬支援の象徴的存在でもある。', relationships: ['トウカイテイオー', 'マチカネタンホイザ', 'イクノディクタス', 'メジロマックイーン'], significance: '天才トウカイテイオーと同時代を戦い続けた。アニメではチーム＜カノープス＞として、時代の主役になりきれない仲間と絆を深める。' },
+            { cast: '佐伯伊織', character: 'キングヘイロー', era: '1998-1999', core: '良血のエリートとして期待されながらも挫折を経験し、不屈の精神で短距離G1を制覇した「泥まみれの勝負服」が似合うお嬢様。', relationships: ['スペシャルウィーク', 'グラスワンダー', 'セイウンスカイ', 'カワカミプリンセス'], significance: '黄金世代の一員として常に世代の強者たちと戦い続けた。その不屈の物語は多くのファンを魅了し、カワカミプリンセスの母でもある。' },
+            { cast: '遠野ひかる', character: 'マチカネタンホイザ', era: '1992', core: '明るく前向きだが、どこか運に見放されがちなウマ娘。故障知らずで長く一線級で活躍し、その粘り強い走りで愛された。', relationships: ['ミホノブルボン', 'ライスシャワー', 'トウカイテイオー', 'ナイスネイチャ', 'イクノディクタス'], significance: '1992年クラシック世代で、ミホノブルボンの三冠を阻止しようと奮闘。ナイスネイチャらと共にチーム＜カノープス＞を組む。' },
+            { cast: '中村カンナ', character: 'ナリタトップロード', era: '1999-2001', core: 'ファンからの人気が非常に高い、実直な努力家。大舞台ではあと一歩届かないことが多かったが、菊花賞を制した。', relationships: ['テイエムオペラオー', 'アドマイヤベガ', 'メイショウドトウ'], significance: '1999年クラシック三強の一角で、菊花賞を制覇。古馬になってからはオペラオーとドトウの二強の前に苦戦を強いられた。' },
+            { cast: '稲垣萌', character: 'ダンツフレーム', era: '2001', core: '物静かで真面目だが、内に秘めた闘志は強い。大レースで2着になることが多く、「シルバーコレクター」として知られる。', relationships: ['アグネスタキオン', 'ジャングルポケット', 'マンハッタンカフェ'], significance: '2001年クラシック世代の重要な名脇役。皐月賞でアグネスタキオンの2着、ダービーでジャングルポケットの2着と、常に世代トップと名勝負を繰り広げた。' },
+            { cast: '宮下早紀', character: 'スティルインラブ', era: '2003', core: '史上2頭目の牝馬三冠馬。どこか妖艶で大人びた雰囲気を持つ、偉大な女王。', relationships: ['アドマイヤグルーヴ', 'ネオユニヴァース', 'ゼンノロブロイ'], significance: '常に1番人気に支持された良血馬アドマイヤグルーヴを三冠レース全てで打ち破るという、劇的なライバルストーリーを持つ。' },
+            { cast: '小島菜々恵', character: 'ラインクラフト', era: '2005', core: 'メインストーリー第2部の主人公。憧れのキングヘイローのような「誰かの憧れ」になることを夢見る、ひたむきな努力家。', relationships: ['シーザリオ', 'エアメサイア', 'デアリングハート', 'キングヘイロー'], significance: '桜花賞とNHKマイルCの変則二冠を達成。親友シーザリオとの絆と競争が物語の中心。キングヘイローに憧れている。' },
+            { cast: '佐藤榛夏', character: 'シーザリオ', era: '2005', core: '日米オークスを制した歴史的名牝。クールで自信に満ち、圧倒的な実力を持つ。繁殖牝馬としても大成功した。', relationships: ['ラインクラフト', 'エアメサイア', 'デアリングハート', 'エピファネイア', 'サートゥルナーリア'], significance: 'ラインクラフトとの友情が物語の核。繁殖牝馬として大成功し、その血統は現代競馬に大きな影響を与えており、「物語を繋ぐ者」としての役割を持つ。' },
+            { cast: '佳原萌枝', character: 'フサイチパンドラ', era: '2006', core: '強い意志を持ったエリザベス女王杯の優勝馬。ラインクラフトやシーザリオに続く世代の有力ウマ娘。', relationships: ['カワカミプリンセス', 'ラインクラフト'], significance: 'カワカミプリンセスの降着による繰り上がり優勝というエピソードが有名で、二人はライバル関係にある。' },
+            { cast: '望月ゆみこ', character: 'カルストンライトオ', era: '2002-2004', core: '「韋駄天」の異名を持つ究極のスピード狂。特に直線1000mを得意とした、純粋なスプリンター。', relationships: ['デュランダル'], significance: '追い込み馬デュランダルとの対照的な脚質によるライバル関係が特徴。「矛と盾」の対決としてスプリント戦線を盛り上げた。' },
+            { cast: '野木奏', character: 'デュランダル', era: '2003-2004', core: '後方から一気に差し切る「追い込み」のスペシャリスト。その破壊的な末脚でマイルG1を連覇した。', relationships: ['カルストンライトオ', 'サンデーサイレンス'], significance: '逃げ馬カルストンライトオとの対決は、スプリント戦線の名物だった。サンデーサイレンス産駒でもある。' },
+            { cast: '久保田未夢', character: 'ラヴズオンリーユー', era: '2019-2021', core: 'エレガントで国際的な視野を持つグローバルな女王。日米香の3カ国でG1を制覇した歴史的名牝。', relationships: ['クロノジェネシス', 'カレンブーケドール', 'グランアレグリア'], significance: '2019年のオークス馬。レベルの高い同世代の牝馬たち、特にクロノジェネシスとしのぎを削った。' },
+            { cast: '眞名瀬日和', character: 'クロノジェネシス', era: '2019-2021', core: 'クールでパワフル、グランプリレースで無類の強さを誇った女王。宝塚記念連覇、有馬記念制覇を成し遂げた。', relationships: ['ラヴズオンリーユー', 'カレンブーケドール', 'グランアレグリア'], significance: '同世代のラヴズオンリーユーやカレンブーケドールと数々の名勝負を繰り広げ、2020年の春秋グランプリを制覇した。' },
+            { cast: '小田西杏奈', character: 'カレンブーケドール', era: '2019-2021', core: 'G1で2着5回、3着3回と、常に上位で走り続けた「最強の善戦ウーマン」。その粘り強さで最強馬たちを相手にあと一歩まで迫った。', relationships: ['クロノジェネシス', 'ラヴズオンリーユー', 'グランアレグリア'], significance: 'クロノジェネシスやラヴズオンリーユーといった同世代のスターホースたちを相手に、あと一歩まで迫るレースを続けた。' },
+            { cast: '松田颯水', character: 'ステイゴールド', era: '1996-2001', core: '風変わりで予測不能だが、ファンから熱狂的に愛された善戦マン。引退レースで悲願のG1初制覇を遂げ、種牡馬として大成功した。', relationships: ['ゴールドシップ', 'オルフェーヴル', 'ナカヤマフェスタ', 'スペシャルウィーク', 'グラスワンダー'], significance: '現役時代のライバルも多いが、彼の真価は種牡馬として。多くの個性的なG1馬を輩出し、その二つのキャリアがキャラクターに深みを与えている。' }
+        ];
+
+        let currentCharacter = null;
+        let currentFilter = 'all';
+        let eraChart = null;
+
+        const characterListEl = document.getElementById('character-list');
+        const filterContainerEl = document.getElementById('filter-container');
+        const characterDisplayEl = document.getElementById('character-display');
+        const welcomeScreenEl = document.getElementById('welcome-screen');
+        const mainContentEl = document.getElementById('main-content');
+
+        function findCharacter(name) {
+            return umamusumeData.find(c => c.character === name);
+        }
+
+        function renderCharacterList() {
+            characterListEl.innerHTML = '';
+            const filteredData = umamusumeData.filter(c => currentFilter === 'all' || c.era.includes(currentFilter.split('-')[0]));
+            
+            filteredData.sort((a,b) => a.character.localeCompare(b.character, 'ja'));
+
+            filteredData.forEach(c => {
+                const isActive = currentCharacter && currentCharacter.character === c.character;
+                const button = document.createElement('button');
+                button.className = `w-full text-left p-3 rounded-lg character-card text-gray-700 ${isActive ? 'bg-[#D6C6B4] font-bold' : 'bg-gray-50'}`;
+                button.textContent = c.character;
+                button.onclick = () => selectCharacter(c.character);
+                characterListEl.appendChild(button);
+            });
+        }
+
+        function renderFilters() {
+            const eras = ['all', '1988-1990', '1991-1993', '1997', '1998-1999', '1999-2001', '2001', '2002-2004', '2003', '2005', '2006', '2011-2012', '2019-2021'];
+            const eraNames = {
+                'all': '全時代',
+                '1988-1990': '平成三強',
+                '1991-1993': '90年代前半',
+                '1997': '97世代',
+                '1998-1999': '黄金世代',
+                '1999-2001': '世紀末覇王',
+                '2001': '新世紀',
+                '2002-2004': '00年代前半',
+                '2003': '03世代',
+                '2005': '05世代',
+                '2006': '06世代',
+                '2011-2012': '10年代',
+                '2019-2021': '現代'
+            };
+
+            filterContainerEl.innerHTML = eras.map(era => `
+                <button 
+                    class="filter-btn px-3 py-1 text-sm font-medium rounded-full transition ${currentFilter === era ? 'active-filter' : ''}"
+                    onclick="setFilter('${era}')">
+                    ${eraNames[era] || era}
+                </button>
+            `).join('');
+        }
+
+        function setFilter(era) {
+            currentFilter = era;
+            renderFilters();
+            renderCharacterList();
+            renderEraChart();
+        }
+
+        function selectCharacter(name) {
+            currentCharacter = findCharacter(name);
+            if (!currentCharacter) return;
+
+            welcomeScreenEl.classList.add('hidden');
+            characterDisplayEl.classList.remove('hidden');
+            characterDisplayEl.classList.add('content-fade-in');
+            
+            characterDisplayEl.innerHTML = `
+                <div class="p-6 rounded-lg shadow-lg main-container">
+                    <div class="text-center mb-6">
+                        <p class="text-sm text-gray-500">${currentCharacter.cast}</p>
+                        <h2 class="text-4xl font-bold text-[#A98158]">${currentCharacter.character}</h2>
+                        <p class="mt-2 text-lg text-gray-600">${currentCharacter.era}年世代</p>
+                    </div>
+                    
+                    <div class="mb-8">
+                        <h3 class="text-xl font-semibold text-[#4A3F35] mb-2 border-b-2 border-[#D6C6B4] pb-1">キャラクターの核</h3>
+                        <p class="text-gray-700 leading-relaxed">${currentCharacter.core}</p>
+                    </div>
+
+                    <div class="mb-8">
+                        <h3 class="text-xl font-semibold text-[#4A3F35] mb-2 border-b-2 border-[#D6C6B4] pb-1">関係性の物語</h3>
+                        <p class="text-gray-700 leading-relaxed">${currentCharacter.significance}</p>
+                    </div>
+
+                    <div>
+                        <h3 class="text-xl font-semibold text-[#4A3F35] mb-4">主な関係者</h3>
+                        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+                            ${currentCharacter.relationships.map(relName => {
+                                const relChar = findCharacter(relName);
+                                if (relChar) {
+                                    return `
+                                    <button class="p-4 rounded-lg text-center relationship-card bg-gray-50" onclick="selectCharacter('${relName}')">
+                                        <p class="font-bold text-gray-800">${relName}</p>
+                                        <p class="text-xs text-gray-500">${relChar.era}世代</p>
+                                    </button>
+                                    `;
+                                } else {
+                                     return `
+                                    <div class="p-4 rounded-lg text-center bg-gray-100 border border-dashed">
+                                        <p class="font-bold text-gray-500">${relName}</p>
+                                        <p class="text-xs text-gray-400">(未実装/対象外)</p>
+                                    </div>
+                                    `;
+                                }
+                            }).join('')}
+                        </div>
+                    </div>
+                </div>
+            `;
+            
+            mainContentEl.scrollTop = 0;
+            characterDisplayEl.addEventListener('animationend', () => {
+                characterDisplayEl.classList.remove('content-fade-in');
+            }, { once: true });
+
+            renderCharacterList();
+        }
+        
+        function renderEraChart() {
+            const ctx = document.getElementById('eraChart').getContext('2d');
+            const dataToShow = currentFilter === 'all' 
+                ? umamusumeData 
+                : umamusumeData.filter(c => c.era.includes(currentFilter.split('-')[0]));
+            
+            const labels = dataToShow.map(c => c.character);
+            const data = dataToShow.map(c => c.relationships.length);
+
+            if (eraChart) {
+                eraChart.destroy();
+            }
+
+            eraChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: '主要な関係性の数',
+                        data: data,
+                        backgroundColor: '#D6C6B4',
+                        borderColor: '#A98158',
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    return `${context.dataset.label}: ${context.raw}`;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            beginAtZero: true,
+                            ticks: {
+                                stepSize: 1
+                            }
+                        },
+                        y: {
+                           ticks: {
+                                autoSkip: false,
+                                font: {
+                                    size: 10
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function init() {
+            renderFilters();
+            renderCharacterList();
+            renderEraChart();
+        }
+
+        document.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>
